@@ -4,7 +4,7 @@ import { openDatabase } from "../lib/db.ts";
 import { route } from "../lib/router.ts";
 import type { Sql } from "../lib/sql.ts";
 import { sqliteSql } from "../lib/sql.ts";
-import { createCard, createTransaction, updateCard } from "../lib/store.ts";
+import { createCard, createTransaction, listTransactions, updateCard } from "../lib/store.ts";
 
 const DOUBLE_COUNT =
   "גם החיובים בכרטיס וגם התשלום בבנק נמצאים ברשימה, אז הסכומים סופרים את אותן קניות פעמיים.";
@@ -119,6 +119,52 @@ test("inserted and skipped query params show the load notice", async () => {
 test("duplicate=1 shows the already-loaded notice", async () => {
   const { body } = await html(database(), "/?duplicate=1");
   assert.match(body, /הקובץ הזה כבר נטען/);
+});
+
+function boundLikePatterns(db: Sql): string[] {
+  const patterns: string[] = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    const statement = prepare(sql);
+    if (!sql.includes("LIKE")) return statement;
+    const bind = statement.bind;
+    statement.bind = (...values: unknown[]) => {
+      for (const value of values) {
+        if (typeof value === "string") patterns.push(value);
+      }
+      return bind.apply(statement, values);
+    };
+    return statement;
+  };
+  return patterns;
+}
+
+test("a 60-character search binds a pattern of at most 50 bytes", async () => {
+  const db = database();
+  const patterns = boundLikePatterns(db);
+  await listTransactions(db, { q: "a".repeat(60), limit: 10, offset: 0 });
+  assert.ok(patterns.length > 0, "no LIKE pattern was bound");
+  const utf8 = new TextEncoder();
+  for (const pattern of patterns) {
+    const bytes = utf8.encode(pattern).length;
+    assert.equal(pattern.startsWith("%") && pattern.endsWith("%"), true, pattern);
+    assert.ok(bytes <= 50, `bound pattern is ${bytes} bytes`);
+  }
+});
+
+test("a Hebrew search under the limit is bound unchanged apart from the surrounding %", async () => {
+  const db = database();
+  const patterns = boundLikePatterns(db);
+  await listTransactions(db, { q: "קפה", limit: 10, offset: 0 });
+  assert.ok(patterns.length > 0, "no LIKE pattern was bound");
+  for (const pattern of patterns) assert.equal(pattern, "%קפה%");
+});
+
+test("a long search still renders the month page", async () => {
+  const { response, body } = await html(database(), `/?month=2026-11&q=${"a".repeat(60)}`);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(body, /הוצאות/);
 });
 
 test("a Bit row shows the payee", async () => {

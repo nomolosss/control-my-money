@@ -279,6 +279,40 @@ test(
   },
 );
 
+test("an import of 101 rows looks up ids with at most 50 binds per statement", async () => {
+  const db = sqliteSql(openDatabase(":memory:"));
+  const hashInBinds: number[] = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql: string) => {
+    const statement = prepare(sql);
+    if (!sql.includes("hash IN")) return statement;
+    const bind = statement.bind;
+    statement.bind = (...values: unknown[]) => {
+      hashInBinds.push(values.length);
+      return bind.apply(statement, values);
+    };
+    return statement;
+  };
+
+  const transactions = Array.from({ length: 101 }, (_, index) => ({
+    date: "2026-11-01",
+    amount: 1,
+    description: "row",
+    external_id: `row-${index}`,
+  }));
+  const file = Buffer.from(JSON.stringify({ provider: "discount", source: "bank", transactions }));
+  const result = await importFile(db, file, "many.json");
+  assert.equal(result.inserted, 101);
+  assert.equal(result.ids.length, 101);
+  const count = (await db.prepare("SELECT COUNT(*) AS n FROM transactions").get()) as { n: number };
+  assert.equal(count.n, 101);
+  assert.equal(
+    hashInBinds.length >= 2 && hashInBinds.every((bound) => bound <= 50),
+    true,
+    `hash IN bind counts: ${hashInBinds.join(", ") || "(none)"}`,
+  );
+});
+
 test("monthSummary sets both_sources only when the month has a credit row and a bank row", async () => {
   const db = sqliteSql(openDatabase(":memory:"));
   await db.exec(`

@@ -318,11 +318,14 @@ export async function listTransactions(db: Sql, query: TransactionQuery) {
     params.push(query.category);
   }
   if (query.q) {
-    const like = `%${query.q.replace(/[\\%_]/g, "\\$&")}%`;
-    where.push(
-      `(t.description LIKE ? ESCAPE '\\' OR IFNULL(t.notes, '') LIKE ? ESCAPE '\\' OR IFNULL(t.payee_name, '') LIKE ? ESCAPE '\\' OR IFNULL(t.category, '') LIKE ? ESCAPE '\\')`,
-    );
-    params.push(like, like, like, like);
+    const like = likePattern(query.q);
+    // Trimming a non-empty query to nothing still returns the month's rows.
+    if (like) {
+      where.push(
+        `(t.description LIKE ? ESCAPE '\\' OR IFNULL(t.notes, '') LIKE ? ESCAPE '\\' OR IFNULL(t.payee_name, '') LIKE ? ESCAPE '\\' OR IFNULL(t.category, '') LIKE ? ESCAPE '\\')`,
+      );
+      params.push(like, like, like, like);
+    }
   }
   const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const total = (await db
@@ -719,19 +722,40 @@ function transactionInsert(db: Sql, row: PlannedTransaction): SqlStatement {
   );
 }
 
+// D1 allows 100 bound parameters. The import batch has already committed, so stay under that cap.
+const ID_LOOKUP_CHUNK = 50;
+
 async function insertedIds(db: Sql, hashes: string[]): Promise<number[]> {
   if (!hashes.length) return [];
-  const placeholders = hashes.map(() => "?").join(", ");
-  const rows = (await db
-    .prepare(`SELECT id, hash FROM transactions WHERE hash IN (${placeholders})`)
-    .bind(...hashes)
-    .all()) as { id: number; hash: string }[];
-  const idByHash = new Map(rows.map((row) => [String(row.hash), Number(row.id)]));
+  const idByHash = new Map<string, number>();
+  for (let start = 0; start < hashes.length; start += ID_LOOKUP_CHUNK) {
+    const chunk = hashes.slice(start, start + ID_LOOKUP_CHUNK);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const rows = (await db
+      .prepare(`SELECT id, hash FROM transactions WHERE hash IN (${placeholders})`)
+      .bind(...chunk)
+      .all()) as { id: number; hash: string }[];
+    for (const row of rows) idByHash.set(String(row.hash), Number(row.id));
+  }
   return hashes.map((hash) => {
     const id = idByHash.get(hash);
     if (id == null) throw new Error("inserted transaction is missing");
     return id;
   });
+}
+
+// D1 allows 50 bytes in a LIKE pattern. Both % and each escape byte count.
+const LIKE_PATTERN_BYTES = 50;
+const utf8 = new TextEncoder();
+
+function likePattern(raw: string): string | null {
+  let query = raw;
+  while (query.length > 0) {
+    const pattern = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+    if (utf8.encode(pattern).length <= LIKE_PATTERN_BYTES) return pattern;
+    query = Array.from(query).slice(0, -1).join("");
+  }
+  return null;
 }
 
 function issuerFromName(name: string | null): string | null {
