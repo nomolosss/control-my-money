@@ -1,0 +1,32 @@
+{
+  "provider": "max",
+  "source": "credit",
+  "transactions": [
+    {
+      "date": "2026-11-15",
+      "amount": 159,
+      "currency": "ILS",
+      "description": "קי אס פי חולון מזרח בע\"מ",
+      "notes": null,
+      "category": "חשמל ומחשבים",
+      "value_date": null,
+      "external_id": null,
+      "card_last4": "8110",
+      "card_name": "max executive",
+      "payee_name": null,
+      "is_bit": false
+    },
+    {
+      "date": "2026-11-16",
+      "amount": 300,
+      "currency": "ILS",
+      "description": "העברה ב BIT",
+      "notes": "למי: דנה לוי",
+      "category": "העברת כספים",
+      "card_last4": "8110",
+      "card_name": "max executive",
+      "payee_name": "דנה לוי",
+      "is_bit": true
+    }
+  ]
+}

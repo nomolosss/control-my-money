@@ -1,6 +1,6 @@
 # Adding a source
 
-Every bank and card file is turned into one JSON document. The loader then inserts the new rows and skips the ones already stored. Uploading last year plus the new month does not create a second copy of last year.
+Every bank and card file is turned into one JSON document. The loader then inserts the new rows and skips the ones already stored. Uploading last year plus the new month does not create a second copy of last year. Credit cards have their own page: [Adding a credit card](./adding-a-credit-card.md).
 
 Post that JSON as the request body to `POST /api/import`, or teach the server to recognize the bank's file and build the JSON itself. A sample document is in [sources/canonical.example.json](../sources/canonical.example.json).
 
