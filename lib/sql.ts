@@ -15,6 +15,19 @@ export type Sql = {
   batch(statements: SqlStatement[]): Promise<void>;
 };
 
+export type D1Prepared = {
+  bind(...values: unknown[]): D1Prepared;
+  first(): Promise<unknown>;
+  all(): Promise<{ results?: SqlRow[] }>;
+  run(): Promise<{ meta?: { changes?: number; last_row_id?: number } }>;
+};
+
+export type D1Like = {
+  prepare(sql: string): D1Prepared;
+  batch(statements: D1Prepared[]): Promise<unknown[]>;
+  exec(sql: string): Promise<unknown>;
+};
+
 function plain(row: object): SqlRow {
   return { ...row };
 }
@@ -69,6 +82,54 @@ export function sqliteSql(db: DatabaseSync): Sql {
         db.exec("ROLLBACK");
         throw error;
       }
+    },
+  };
+}
+
+export function d1Sql(db: D1Like): Sql {
+  const boundSql = new WeakMap<SqlStatement, () => D1Prepared>();
+
+  function statement(sql: string): SqlStatement {
+    let prepared = db.prepare(sql);
+    const bound: SqlStatement = {
+      bind(...values: unknown[]) {
+        prepared = prepared.bind(...values);
+        return bound;
+      },
+      async get() {
+        const row = await prepared.first();
+        if (!row || typeof row !== "object" || Array.isArray(row)) return undefined;
+        return plain(row);
+      },
+      async all() {
+        const result = await prepared.all();
+        return (result.results ?? []).map((row) => plain(row));
+      },
+      async run() {
+        const result = await prepared.run();
+        return {
+          changes: Number(result.meta?.changes ?? 0),
+          lastInsertRowid: Number(result.meta?.last_row_id ?? 0),
+        };
+      },
+    };
+    boundSql.set(bound, () => prepared);
+    return bound;
+  }
+
+  return {
+    prepare: statement,
+    async exec(sql: string) {
+      await db.exec(sql);
+    },
+    async batch(statements: SqlStatement[]) {
+      // D1 batch is atomic. Do not send BEGIN, COMMIT, or ROLLBACK.
+      const prepared = statements.map((statement) => {
+        const read = boundSql.get(statement);
+        if (!read) throw new Error("batch statement was not prepared by this connection");
+        return read();
+      });
+      await db.batch(prepared);
     },
   };
 }

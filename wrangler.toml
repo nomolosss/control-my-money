@@ -1,0 +1,13 @@
+name = "control-my-money"
+main = "worker.ts"
+compatibility_date = "2026-12-02"
+workers_dev = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "expenses"
+database_id = "replace-with-d1-database-id"
+
+[vars]
+ACCESS_TEAM = ""
+ACCESS_AUD = ""

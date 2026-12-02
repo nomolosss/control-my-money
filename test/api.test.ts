@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as XLSX from "xlsx";
 import { openDatabase } from "../lib/db.ts";
-import { startServer } from "../server.ts";
+import { route } from "../lib/router.ts";
+import { sqliteSql } from "../lib/sql.ts";
 
 function statement(chargeDate: string) {
   const workbook = XLSX.utils.book_new();
@@ -17,98 +18,96 @@ function statement(chargeDate: string) {
   return Buffer.from(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }));
 }
 
+function call(db: ReturnType<typeof sqliteSql>, path: string, init?: RequestInit) {
+  return route(db, new Request(`http://127.0.0.1${path}`, init));
+}
+
 test("http api imports, assigns, and totals a month", async () => {
-  const db = openDatabase(":memory:");
-  const server = await startServer(db, 0);
-  const base = `http://127.0.0.1:${server.port}`;
-  try {
-    const now = new Date();
-    const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-    const chargeDate = `02-${monthKey.slice(5)}-${monthKey.slice(0, 4)}`;
+  const db = sqliteSql(openDatabase(":memory:"));
+  const now = new Date();
+  const monthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const chargeDate = `02-${monthKey.slice(5)}-${monthKey.slice(0, 4)}`;
 
-    const health = await fetch(`${base}/api/health`);
-    assert.equal((await health.json()).ok, true);
+  const health = await call(db, "/api/health");
+  assert.equal((await health.json()).ok, true);
 
-    const imported = await fetch(`${base}/api/import?filename=dec.xlsx`, {
-      method: "POST",
-      body: statement(chargeDate),
-    });
-    assert.equal(imported.status, 201);
-    const importBody = await imported.json();
-    assert.equal(importBody.inserted, 1);
+  const imported = await call(db, "/api/import?filename=dec.xlsx", {
+    method: "POST",
+    body: statement(chargeDate),
+  });
+  assert.equal(imported.status, 201);
+  const importBody = await imported.json();
+  assert.equal(importBody.inserted, 1);
 
-    const cards = await fetch(`${base}/api/cards`);
-    const card = (await cards.json()).cards[0];
-    assert.equal(card.name, "max executive");
-    assert.equal(card.label, null);
-    const labeled = await fetch(`${base}/api/cards/${card.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ label: "אשראי של אישתי" }),
-    });
-    assert.equal(labeled.status, 200);
-    const labeledCard = await labeled.json();
-    assert.equal(labeledCard.name, "max executive");
-    assert.equal(labeledCard.label, "אשראי של אישתי");
+  const cards = await call(db, "/api/cards");
+  const card = (await cards.json()).cards[0];
+  assert.equal(card.name, "max executive");
+  assert.equal(card.label, null);
+  const labeled = await call(db, `/api/cards/${card.id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ label: "אשראי של אישתי" }),
+  });
+  assert.equal(labeled.status, 200);
+  const labeledCard = await labeled.json();
+  assert.equal(labeledCard.name, "max executive");
+  assert.equal(labeledCard.label, "אשראי של אישתי");
 
-    const listed = await fetch(`${base}/api/transactions?q=${encodeURIComponent("קפה")}`);
-    const listBody = await listed.json();
-    assert.equal(listBody.total, 1);
-    assert.equal(listBody.transactions[0].card_label, "אשראי של אישתי");
-    const id = listBody.transactions[0].id;
+  const listed = await call(db, `/api/transactions?q=${encodeURIComponent("קפה")}`);
+  const listBody = await listed.json();
+  assert.equal(listBody.total, 1);
+  assert.equal(listBody.transactions[0].card_label, "אשראי של אישתי");
+  const id = listBody.transactions[0].id;
 
-    const project = await fetch(`${base}/api/projects`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Home", color: "#333" }),
-    });
-    assert.equal(project.status, 201);
-    const projectBody = await project.json();
+  const project = await call(db, "/api/projects", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Home", color: "#333" }),
+  });
+  assert.equal(project.status, 201);
+  const projectBody = await project.json();
 
-    const patched = await fetch(`${base}/api/transactions/${id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ project_id: projectBody.id, category: "Coffee" }),
-    });
-    assert.equal(patched.status, 200);
-    assert.equal((await patched.json()).project_name, "Home");
+  const patched = await call(db, `/api/transactions/${id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ project_id: projectBody.id, category: "Coffee" }),
+  });
+  assert.equal(patched.status, 200);
+  assert.equal((await patched.json()).project_name, "Home");
 
-    const manual = await fetch(`${base}/api/transactions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        date: `${monthKey}-03`,
-        amount: -500,
-        description: "salary",
-        source: "bank",
-      }),
-    });
-    assert.equal(manual.status, 201);
+  const manual = await call(db, "/api/transactions", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      date: `${monthKey}-03`,
+      amount: -500,
+      description: "salary",
+      source: "bank",
+    }),
+  });
+  assert.equal(manual.status, 201);
 
-    const summary = await fetch(`${base}/api/summary?month=${monthKey}`);
-    const summaryBody = await summary.json();
-    assert.equal(summaryBody.spent, 40);
-    assert.equal(summaryBody.income, 500);
-    assert.equal(summaryBody.net, -460);
+  const summary = await call(db, `/api/summary?month=${monthKey}`);
+  const summaryBody = await summary.json();
+  assert.equal(summaryBody.spent, 40);
+  assert.equal(summaryBody.income, 500);
+  assert.equal(summaryBody.net, -460);
 
-    const goal = await fetch(`${base}/api/goals`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Monthly", type: "monthly", target_amount: 9000 }),
-    });
-    const goalBody = await goal.json();
-    assert.equal(goalBody.spent, 40);
-    assert.equal(goalBody.remaining, 8960);
+  const goal = await call(db, "/api/goals", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Monthly", type: "monthly", target_amount: 9000 }),
+  });
+  const goalBody = await goal.json();
+  assert.equal(goalBody.spent, 40);
+  assert.equal(goalBody.remaining, 8960);
 
-    const rejected = await fetch(`${base}/api/import`, {
-      method: "POST",
-      body: Buffer.from("not a spreadsheet"),
-    });
-    assert.equal(rejected.status, 400);
+  const rejected = await call(db, "/api/import", {
+    method: "POST",
+    body: Buffer.from("not a spreadsheet"),
+  });
+  assert.equal(rejected.status, 400);
 
-    const missing = await fetch(`${base}/api/nope`);
-    assert.equal(missing.status, 404);
-  } finally {
-    await server.close();
-  }
+  const missing = await call(db, "/api/nope");
+  assert.equal(missing.status, 404);
 });

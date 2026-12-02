@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --watch server.ts",
-    "start": "node server.ts",
+    "dev": "wrangler dev",
     "mcp": "node mcp/server.ts",
     "test": "node --test test/*.ts"
   },
   "dependencies": {
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "wrangler": "^4.170.0"
   }
 }
