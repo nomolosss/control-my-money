@@ -1,0 +1,104 @@
+-- Expense Tracker Database Schema
+-- Compatible with SQLite and Cloudflare D1
+
+-- Credit cards
+CREATE TABLE cards (
+  id INTEGER PRIMARY KEY,
+  last4 TEXT NOT NULL,
+  name TEXT,
+  issuer TEXT,
+  color TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Projects
+CREATE TABLE projects (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  color TEXT,
+  icon TEXT,
+  is_active INTEGER DEFAULT 1,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Goals
+CREATE TABLE goals (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,                    -- 'project' | 'monthly'
+  project_id INTEGER,
+  target_amount REAL NOT NULL,
+  period TEXT,                           -- 'monthly' | 'one_time'
+  start_date TEXT,
+  end_date TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (project_id) REFERENCES projects(id)
+);
+
+-- Transactions (credit card + bank)
+CREATE TABLE transactions (
+  id INTEGER PRIMARY KEY,
+  
+  -- Source
+  source TEXT NOT NULL,                  -- 'credit' | 'bank'
+  card_id INTEGER,
+  FOREIGN KEY (card_id) REFERENCES cards(id),
+  
+  -- Basic data
+  date TEXT NOT NULL,                    -- YYYY-MM-DD
+  amount REAL NOT NULL,                  -- positive = expense, negative = income
+  currency TEXT DEFAULT 'ILS',
+  description TEXT,
+  notes TEXT,
+  
+  -- Classification
+  category TEXT,
+  project_id INTEGER,
+  FOREIGN KEY (project_id) REFERENCES projects(id),
+  
+  -- Bit / relationships
+  is_bit INTEGER DEFAULT 0,
+  payee_name TEXT,
+  
+  -- AI enrichment
+  merchant_display_name TEXT,
+  merchant_website TEXT,
+  merchant_description TEXT,
+  enrichment_confidence REAL,
+  enriched_at TEXT,
+  
+  -- Metadata
+  hash TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Relationship rules (for Bit and similar)
+CREATE TABLE relationship_rules (
+  id INTEGER PRIMARY KEY,
+  payee_name TEXT NOT NULL,
+  project_id INTEGER,
+  category TEXT,
+  match_exact_amount INTEGER DEFAULT 0,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (project_id) REFERENCES projects(id)
+);
+
+-- Import history (duplicate file detection)
+CREATE TABLE imports (
+  id INTEGER PRIMARY KEY,
+  filename TEXT,
+  file_hash TEXT UNIQUE,
+  source TEXT,                           -- 'credit' | 'bank'
+  transactions_count INTEGER,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Indexes
+CREATE INDEX idx_transactions_date ON transactions(date);
+CREATE INDEX idx_transactions_card ON transactions(card_id);
+CREATE INDEX idx_transactions_project ON transactions(project_id);
+CREATE INDEX idx_transactions_payee ON transactions(payee_name);
+CREATE INDEX idx_transactions_hash ON transactions(hash);
+CREATE INDEX idx_transactions_source ON transactions(source);
+CREATE INDEX idx_goals_project ON goals(project_id);
+CREATE INDEX idx_rules_payee ON relationship_rules(payee_name);
