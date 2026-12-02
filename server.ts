@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultDatabasePath, openDatabase, type DB } from "./lib/db.ts";
+import { sqliteSql } from "./lib/sql.ts";
 import { ApiError, ParseError } from "./lib/errors.ts";
 import {
   createCard,
@@ -41,26 +42,27 @@ export async function handleRequest(db: DB, method: string, url: URL, body: Buff
   }
 }
 
-async function dispatch(db: DB, method: string, url: URL, body: Buffer): Promise<Result> {
+async function dispatch(database: DB, method: string, url: URL, body: Buffer): Promise<Result> {
+  const db = sqliteSql(database);
   const path = url.pathname;
   if (method === "GET" && path === "/api/health") return { status: 200, json: { ok: true } };
 
   if (method === "POST" && path === "/api/import") {
     if (!body.length) throw new ApiError(400, "missing file");
-    const result = importFile(db, body, filenameFrom(url));
+    const result = await importFile(db, body, filenameFrom(url));
     return { status: result.duplicate_file ? 409 : 201, json: result };
   }
 
   if (method === "GET" && path === "/api/transactions") {
-    return { status: 200, json: listTransactions(db, transactionQuery(url)) };
+    return { status: 200, json: await listTransactions(db, transactionQuery(url)) };
   }
   const transactionId = matchId(path, "/api/transactions/");
-  if (transactionId && method === "GET") return { status: 200, json: getTransaction(db, transactionId) };
+  if (transactionId && method === "GET") return { status: 200, json: await getTransaction(db, transactionId) };
   if (transactionId && method === "PATCH") {
     const json = jsonObject(body);
     return {
       status: 200,
-      json: updateTransaction(db, transactionId, {
+      json: await updateTransaction(db, transactionId, {
         ...("project_id" in json ? { project_id: optionalId(json.project_id, "project_id") } : {}),
         ...("category" in json ? { category: optionalText(json.category, "category") } : {}),
         ...("notes" in json ? { notes: optionalText(json.notes, "notes") } : {}),
@@ -69,7 +71,7 @@ async function dispatch(db: DB, method: string, url: URL, body: Buffer): Promise
   }
   if (method === "POST" && path === "/api/transactions") {
     const json = jsonObject(body);
-    const created = createTransaction(db, {
+    const created = await createTransaction(db, {
       date: requireDate(json.date),
       amount: requireAmount(json.amount, "amount"),
       description: typeof json.description === "string" ? json.description : "",
@@ -82,13 +84,13 @@ async function dispatch(db: DB, method: string, url: URL, body: Buffer): Promise
     return { status: 201, json: created };
   }
 
-  if (method === "GET" && path === "/api/cards") return { status: 200, json: { cards: listCards(db) } };
+  if (method === "GET" && path === "/api/cards") return { status: 200, json: { cards: await listCards(db) } };
   if (method === "POST" && path === "/api/cards") {
     const json = jsonObject(body);
     if (typeof json.last4 !== "string") throw new ApiError(400, "last4 must be 4 digits");
     return {
       status: 201,
-      json: createCard(db, {
+      json: await createCard(db, {
         last4: json.last4,
         name: optionalText(json.name, "name"),
         label: optionalText(json.label, "label"),
@@ -103,19 +105,19 @@ async function dispatch(db: DB, method: string, url: URL, body: Buffer): Promise
     if (!("label" in json)) throw new ApiError(400, "nothing to update");
     return {
       status: 200,
-      json: updateCard(db, cardId, { label: optionalText(json.label, "label") }),
+      json: await updateCard(db, cardId, { label: optionalText(json.label, "label") }),
     };
   }
 
   if (method === "GET" && path === "/api/projects") {
-    return { status: 200, json: { projects: listProjects(db) } };
+    return { status: 200, json: { projects: await listProjects(db) } };
   }
   if (method === "POST" && path === "/api/projects") {
     const json = jsonObject(body);
     const name = requireText(json.name, "name");
     return {
       status: 201,
-      json: createProject(db, {
+      json: await createProject(db, {
         name,
         color: optionalText(json.color, "color"),
         icon: optionalText(json.icon, "icon"),
@@ -127,7 +129,7 @@ async function dispatch(db: DB, method: string, url: URL, body: Buffer): Promise
     const json = jsonObject(body);
     return {
       status: 200,
-      json: updateProject(db, projectId, {
+      json: await updateProject(db, projectId, {
         ...(typeof json.name === "string" ? { name: requireText(json.name, "name") } : {}),
         ...("color" in json ? { color: optionalText(json.color, "color") } : {}),
         ...("icon" in json ? { icon: optionalText(json.icon, "icon") } : {}),
@@ -136,12 +138,12 @@ async function dispatch(db: DB, method: string, url: URL, body: Buffer): Promise
     };
   }
 
-  if (method === "GET" && path === "/api/goals") return { status: 200, json: { goals: listGoals(db) } };
+  if (method === "GET" && path === "/api/goals") return { status: 200, json: { goals: await listGoals(db) } };
   if (method === "POST" && path === "/api/goals") {
     const json = jsonObject(body);
     return {
       status: 201,
-      json: createGoal(db, {
+      json: await createGoal(db, {
         name: requireText(json.name, "name"),
         type: requireText(json.type, "type"),
         project_id: optionalId(json.project_id, "project_id"),
@@ -153,12 +155,12 @@ async function dispatch(db: DB, method: string, url: URL, body: Buffer): Promise
     };
   }
 
-  if (method === "GET" && path === "/api/rules") return { status: 200, json: { rules: listRules(db) } };
+  if (method === "GET" && path === "/api/rules") return { status: 200, json: { rules: await listRules(db) } };
   if (method === "POST" && path === "/api/rules") {
     const json = jsonObject(body);
     return {
       status: 201,
-      json: createRule(db, {
+      json: await createRule(db, {
         payee_name: requireText(json.payee_name, "payee_name"),
         project_id: optionalId(json.project_id, "project_id"),
         category: optionalText(json.category, "category"),
@@ -168,17 +170,17 @@ async function dispatch(db: DB, method: string, url: URL, body: Buffer): Promise
   }
   const ruleId = matchId(path, "/api/rules/");
   if (ruleId && method === "DELETE") {
-    deleteRule(db, ruleId);
+    await deleteRule(db, ruleId);
     return { status: 200, json: { deleted: true } };
   }
 
   if (method === "GET" && path === "/api/imports") {
-    return { status: 200, json: { imports: listImports(db) } };
+    return { status: 200, json: { imports: await listImports(db) } };
   }
   if (method === "GET" && path === "/api/summary") {
     const month = url.searchParams.get("month") ?? currentMonth();
     if (!/^\d{4}-\d{2}$/.test(month)) throw new ApiError(400, "month must be YYYY-MM");
-    return { status: 200, json: monthSummary(db, month) };
+    return { status: 200, json: await monthSummary(db, month) };
   }
 
   return { status: 404, json: { error: "not found" } };
