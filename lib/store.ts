@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DB } from "./db.ts";
+import type { CanonicalTransaction } from "./canonical.ts";
 import { ApiError, ParseError } from "./errors.ts";
-import { bitInfo, money, parseMaxWorkbook, type ParsedTransaction } from "./import-max.ts";
+import { bitInfo, money } from "./import-max.ts";
+import { parseUpload } from "./parse-upload.ts";
 
 // shortcut: a card is identified by last4 only, upgrade when two issuers share those digits
 // shortcut: match_exact_amount is saved and not applied, the rule has no target amount
@@ -19,7 +21,7 @@ export type ImportResult = {
   ids: number[];
 };
 
-export function importMax(db: DB, bytes: Buffer, filename: string): ImportResult {
+export function importFile(db: DB, bytes: Buffer, filename: string): ImportResult {
   const fileHash = sha256(bytes);
   const existing = db.prepare("SELECT id FROM imports WHERE file_hash = ?").get(fileHash) as
     | { id: number }
@@ -37,12 +39,12 @@ export function importMax(db: DB, bytes: Buffer, filename: string): ImportResult
     };
   }
 
-  let rows: ParsedTransaction[];
+  let statement;
   try {
-    rows = parseMaxWorkbook(bytes);
+    statement = parseUpload(bytes);
   } catch (error) {
     if (error instanceof ParseError) throw error;
-    throw new ParseError("could not read this spreadsheet");
+    throw new ParseError("could not read this file");
   }
   const ids: number[] = [];
   let skipped = 0;
@@ -51,11 +53,26 @@ export function importMax(db: DB, bytes: Buffer, filename: string): ImportResult
 
   db.exec("BEGIN");
   try {
-    for (const row of rows) {
-      const identity = [row.date, row.amount.toFixed(2), row.description, row.last4 ?? ""].join("|");
-      const occurrence = seen.get(identity) ?? 0;
-      seen.set(identity, occurrence + 1);
-      const hash = sha256(`${identity}|${occurrence}`);
+    for (const raw of statement.transactions) {
+      const detected = bitInfo(raw.description, raw.notes);
+      const row = {
+        ...raw,
+        isBit: raw.isBit || detected.isBit,
+        payeeName: raw.payeeName ?? detected.payeeName,
+      };
+      const identity = row.externalId
+        ? `${statement.provider}|id|${row.externalId}`
+        : [
+            statement.provider,
+            row.date,
+            row.amount.toFixed(2),
+            row.description,
+            row.valueDate ?? "",
+            row.cardLast4 ?? "",
+          ].join("|");
+      const occurrence = row.externalId ? 0 : (seen.get(identity) ?? 0);
+      if (!row.externalId) seen.set(identity, occurrence + 1);
+      const hash = sha256(row.externalId ? identity : `${identity}|${occurrence}`);
       const duplicate = db.prepare("SELECT id FROM transactions WHERE hash = ?").get(hash);
       if (duplicate) {
         skipped += 1;
@@ -63,15 +80,16 @@ export function importMax(db: DB, bytes: Buffer, filename: string): ImportResult
       }
       const applied = applyRule(db, row);
       if (applied.matched) rulesApplied += 1;
-      const cardId = cardIdFor(db, row.last4, row.cardName);
+      const cardId = cardIdFor(db, row.cardLast4, row.cardName);
       const inserted = db
         .prepare(
           `INSERT INTO transactions (
              source, card_id, date, amount, currency, description, notes,
              category, project_id, is_bit, payee_name, hash
-           ) VALUES ('credit', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
+          statement.source,
           cardId,
           row.date,
           row.amount,
@@ -88,15 +106,15 @@ export function importMax(db: DB, bytes: Buffer, filename: string): ImportResult
     }
     const recorded = db
       .prepare(
-        "INSERT INTO imports (filename, file_hash, source, transactions_count) VALUES (?, ?, 'credit', ?)",
+        "INSERT INTO imports (filename, file_hash, source, transactions_count) VALUES (?, ?, ?, ?)",
       )
-      .run(filename, fileHash, ids.length);
+      .run(filename, fileHash, statement.source, ids.length);
     db.exec("COMMIT");
     return {
       duplicate_file: false,
       import_id: Number(recorded.lastInsertRowid),
       filename,
-      parsed: rows.length,
+      parsed: statement.transactions.length,
       inserted: ids.length,
       skipped_duplicates: skipped,
       rules_applied: rulesApplied,
@@ -429,13 +447,13 @@ export function monthSummary(db: DB, month: string) {
     .prepare(
       `SELECT
          COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) AS spent,
-         COALESCE(SUM(CASE WHEN amount < 0 THEN amount ELSE 0 END), 0) AS refunds,
+         COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0) AS income,
          COALESCE(SUM(amount), 0) AS net,
          COUNT(*) AS count
        FROM transactions
        WHERE date >= ? AND date <= ?`,
     )
-    .get(from, to) as { spent: number; refunds: number; net: number; count: number };
+    .get(from, to) as { spent: number; income: number; net: number; count: number };
   const byCategory = db
     .prepare(
       `SELECT COALESCE(category, 'Uncategorized') AS category,
@@ -460,7 +478,7 @@ export function monthSummary(db: DB, month: string) {
   return {
     month,
     spent: money(totals.spent),
-    refunds: money(totals.refunds),
+    income: money(totals.income),
     net: money(totals.net),
     count: Number(totals.count),
     by_category: byCategory,
@@ -513,7 +531,7 @@ function goalWithProgress(db: DB, id: number) {
 
 function applyRule(
   db: DB,
-  row: Pick<ParsedTransaction, "category" | "payeeName" | "isBit">,
+  row: Pick<CanonicalTransaction, "category" | "payeeName" | "isBit">,
 ): { category: string | null; projectId: number | null; matched: boolean } {
   if (!row.payeeName) return { category: row.category, projectId: null, matched: false };
   const rule = db

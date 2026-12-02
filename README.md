@@ -46,12 +46,14 @@ npm test
 npm run dev
 ```
 
-Import a Max statement:
+Import a Max workbook, a Discount CSV, or the [canonical JSON](./sources/canonical.example.json):
 
 ```bash
 curl -X POST --data-binary @statement.xlsx \
   "http://127.0.0.1:3000/api/import?filename=statement.xlsx"
 ```
+
+Uploading last year again, plus the new month, inserts only the new rows. See [Adding a source](./docs/adding-a-source.md).
 
 The database file is `data/expenses.db`. Merchant enrichment, anomaly detection, and the MCP server are not in this version.
 
@@ -61,6 +63,7 @@ The database file is `data/expenses.db`. Merchant enrichment, anomaly detection,
 - [Architecture](./ARCHITECTURE.md) — System design and tech decisions
 - [Database Schema](./schema.sql) — SQLite schema
 - [MCP Server](./MCP.md) — MCP integration details
+- [Adding a source](./docs/adding-a-source.md) — JSON format and how to connect another bank or card
 
 ## License
 

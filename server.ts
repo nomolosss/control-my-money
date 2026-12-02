@@ -11,7 +11,7 @@ import {
   createTransaction,
   deleteRule,
   getTransaction,
-  importMax,
+  importFile,
   listCards,
   listGoals,
   listImports,
@@ -45,10 +45,8 @@ async function dispatch(db: DB, method: string, url: URL, body: Buffer): Promise
   if (method === "GET" && path === "/api/health") return { status: 200, json: { ok: true } };
 
   if (method === "POST" && path === "/api/import") {
-    if (body.length < 4 || body[0] !== 0x50 || body[1] !== 0x4b) {
-      throw new ApiError(400, "expected an .xlsx file");
-    }
-    const result = importMax(db, body, filenameFrom(url));
+    if (!body.length) throw new ApiError(400, "missing file");
+    const result = importFile(db, body, filenameFrom(url));
     return { status: result.duplicate_file ? 409 : 201, json: result };
   }
 

@@ -5,3 +5,4 @@ data/
 .env
 .env.*
 max_data_example/
+discount_data_example/

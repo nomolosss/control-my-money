@@ -73,7 +73,7 @@ test("http api imports, assigns, and totals a month", async () => {
     const summary = await fetch(`${base}/api/summary?month=${monthKey}`);
     const summaryBody = await summary.json();
     assert.equal(summaryBody.spent, 40);
-    assert.equal(summaryBody.refunds, -500);
+    assert.equal(summaryBody.income, 500);
     assert.equal(summaryBody.net, -460);
 
     const goal = await fetch(`${base}/api/goals`, {

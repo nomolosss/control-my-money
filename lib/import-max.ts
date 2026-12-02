@@ -1,27 +1,14 @@
 import * as XLSX from "xlsx";
+import { emptyTransaction, type CanonicalStatement } from "./canonical.ts";
 import { ParseError } from "./errors.ts";
 
-// shortcut: only Max .xlsx statements, Cal / Isracard / Amex and bank CSV come later
 // shortcut: billing date, original currency, FX rate, and transaction type are not stored, upgrade when a charge is not already in ILS
-
-export type ParsedTransaction = {
-  date: string;
-  amount: number;
-  currency: string;
-  description: string;
-  notes: string | null;
-  category: string | null;
-  last4: string | null;
-  cardName: string | null;
-  isBit: boolean;
-  payeeName: string | null;
-};
 
 const HEADER = "תאריך עסקה";
 
-export function parseMaxWorkbook(bytes: Buffer): ParsedTransaction[] {
+export function parseMaxWorkbook(bytes: Buffer): CanonicalStatement {
   const workbook = XLSX.read(bytes, { type: "buffer" });
-  const parsed: ParsedTransaction[] = [];
+  const transactions = [];
   let foundHeader = false;
 
   for (const name of workbook.SheetNames) {
@@ -61,23 +48,25 @@ export function parseMaxWorkbook(bytes: Buffer): ParsedTransaction[] {
       const description = (text(row[merchantColumn]) ?? "").trim();
       const notes = emptyToNull(text(row[column("הערות")]));
       const bit = bitInfo(description, notes);
-      parsed.push({
-        date,
-        amount: money(amount),
-        currency: currencyCode(text(row[column("מטבע חיוב")])),
-        description,
-        notes,
-        category: emptyToNull(text(row[column("קטגוריה")])),
-        last4: emptyToNull(text(row[column("4 ספרות אחרונות של כרטיס האשראי")])),
-        cardName,
-        isBit: bit.isBit,
-        payeeName: bit.payeeName,
-      });
+      transactions.push(
+        emptyTransaction({
+          date,
+          amount: money(amount),
+          currency: currencyCode(text(row[column("מטבע חיוב")])),
+          description,
+          notes,
+          category: emptyToNull(text(row[column("קטגוריה")])),
+          cardLast4: emptyToNull(text(row[column("4 ספרות אחרונות של כרטיס האשראי")])),
+          cardName,
+          isBit: bit.isBit,
+          payeeName: bit.payeeName,
+        }),
+      );
     }
   }
 
   if (!foundHeader) throw new ParseError("This file is not a Max statement.");
-  return parsed;
+  return { provider: "max", source: "credit", transactions };
 }
 
 export function bitInfo(
@@ -119,7 +108,7 @@ export function parseDate(value: unknown): string | null {
     ].join("-");
   }
   if (typeof value === "string") {
-    const dmy = /^(\d{2})-(\d{2})-(\d{4})$/.exec(value.trim());
+    const dmy = /^(\d{2})[-/](\d{2})[-/](\d{4})$/.exec(value.trim());
     if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
     const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
     if (iso) return value.trim();

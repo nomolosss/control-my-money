@@ -1,0 +1,25 @@
+{
+  "provider": "discount",
+  "source": "bank",
+  "transactions": [
+    {
+      "date": "2026-11-25",
+      "amount": 1757,
+      "currency": "ILS",
+      "description": "transfer out",
+      "notes": "אינטרנט",
+      "category": null,
+      "value_date": "2026-11-25",
+      "external_id": null,
+      "card_last4": null,
+      "card_name": null
+    },
+    {
+      "date": "2026-11-09",
+      "amount": -16995.92,
+      "currency": "ILS",
+      "description": "salary",
+      "value_date": "2026-11-09"
+    }
+  ]
+}
