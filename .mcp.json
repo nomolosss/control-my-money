@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "expenses": {
+      "command": "node",
+      "args": ["mcp/server.ts"]
+    }
+  }
+}

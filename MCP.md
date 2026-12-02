@@ -1,321 +1,54 @@
-# MCP Server — Specification
+# MCP server
 
-## 1. Overview
+A local stdio server. Grok or Claude Code looks up the merchant. This process only lists the statement text and stores the friendly name, website, and one-line description they send back.
 
-A local, read-only MCP (Model Context Protocol) server that allows AI assistants (Claude Code, Grok, Cursor, etc.) to query expense data.
+The database is `data/expenses.db`, or `DATABASE_PATH`. The server does not call a search API or a model.
 
-**Key Principles:**
-- Local only (stdio transport, no network)
-- Read-only (no write operations)
-- Separate process from the main app
+## Connect
 
-## 2. Architecture
+Open this repository, then start the assistant. Both configs spawn `node mcp/server.ts` with the repo as the working directory.
 
-```
-┌─────────────────┐     stdio      ┌─────────────────┐
-│  Claude Code    │ ◄────────────► │   MCP Server    │
-│  / Grok         │   JSON-RPC     │   (Node.js)     │
-└─────────────────┘                └────────┬────────┘
-                                            │
-                                            │ readonly
-                                            ▼
-                                   ┌─────────────────┐
-                                   │    SQLite DB    │
-                                   │  (expenses.db)  │
-                                   └─────────────────┘
+- Claude Code reads [`.mcp.json`](./.mcp.json).
+- Grok reads [`.grok/config.toml`](./.grok/config.toml).
+
+```bash
+npm run mcp
 ```
 
-## 3. Transport
+That runs the same process. Stdout is the protocol, so leave it attached to the client.
 
-**stdio** — The MCP client spawns the server as a child process and communicates via stdin/stdout.
+## Tools
 
-**Configuration (Claude Code / Claude Desktop):**
+### list_merchants
+
+Merchants grouped by the exact statement description and Bit payee. By default this returns only groups that have no friendly name yet.
+
+```json
+{ "only_missing": true, "limit": 50 }
+```
+
+`limit` defaults to 50 and stops at 100. A blank payee comes back as `null`. Each group includes `count`, `total`, `first_date`, `last_date`, `category`, `notes`, and `source`.
+
+### set_merchant_enrichment
+
+Writes the enrichment columns on every charge with that exact description. This is the only write. Amount, category, project, and the original description stay as imported.
 
 ```json
 {
-  "mcpServers": {
-    "expenses": {
-      "command": "node",
-      "args": ["./mcp/server.js"],
-      "cwd": "/path/to/expense-tracker"
-    }
-  }
+  "description": "קפה עלית",
+  "merchant_display_name": "Elite Coffee",
+  "merchant_website": "https://example.com",
+  "merchant_description": "Coffee shop",
+  "enrichment_confidence": 0.8
 }
 ```
 
-## 4. Tools
+`description` and `merchant_display_name` are required. Omit `merchant_website` or `merchant_description` when you do not know them; a later call that omits them clears the previous value. `enrichment_confidence` is optional and must be from 0 to 1.
 
-### 4.1 get_transactions
+Pass `payee_name` for one Bit person. Omitting it updates charges whose payee is empty, so two Bit transfers that share a description stay separate.
 
-Get transactions with optional filters.
+A description that matches nothing returns a tool error and changes zero rows.
 
-**Input:**
-```json
-{
-  "from_date": "2024-01-01",
-  "to_date": "2024-12-31",
-  "project_id": 1,
-  "card_id": 2,
-  "source": "credit",
-  "category": "Food",
-  "limit": 100
-}
-```
+## Not in this server
 
-**Output:**
-```json
-{
-  "transactions": [
-    {
-      "id": 1,
-      "date": "2024-11-15",
-      "amount": 250.00,
-      "description": "קי אס פי חולון מזרח בע\"מ",
-      "merchant_display_name": "KSP Electronics",
-      "category": "Electronics",
-      "project_id": 1,
-      "card_id": 1
-    }
-  ]
-}
-```
-
-### 4.2 get_projects_summary
-
-Get spending summary per project.
-
-**Input:**
-```json
-{
-  "from_date": "2024-01-01",
-  "to_date": "2024-12-31"
-}
-```
-
-**Output:**
-```json
-{
-  "projects": [
-    {
-      "id": 1,
-      "name": "Motorcycle",
-      "total_spent": 4500.00,
-      "transaction_count": 12,
-      "budget": 10000.00,
-      "remaining": 5500.00
-    }
-  ]
-}
-```
-
-### 4.3 get_goals_status
-
-Get current status of all goals.
-
-**Input:** None
-
-**Output:**
-```json
-{
-  "goals": [
-    {
-      "id": 1,
-      "name": "Motorcycle Budget",
-      "type": "project",
-      "target_amount": 10000.00,
-      "spent": 4500.00,
-      "remaining": 5500.00,
-      "progress_percent": 45
-    },
-    {
-      "id": 2,
-      "name": "Monthly Limit",
-      "type": "monthly",
-      "target_amount": 9000.00,
-      "spent": 6200.00,
-      "remaining": 2800.00,
-      "progress_percent": 69
-    }
-  ]
-}
-```
-
-### 4.4 get_spending_by_category
-
-Get spending breakdown by category.
-
-**Input:**
-```json
-{
-  "from_date": "2024-11-01",
-  "to_date": "2024-11-30"
-}
-```
-
-**Output:**
-```json
-{
-  "categories": [
-    { "category": "Food", "total": 1500.00, "count": 25 },
-    { "category": "Transport", "total": 800.00, "count": 12 },
-    { "category": "Electronics", "total": 2500.00, "count": 3 }
-  ]
-}
-```
-
-### 4.5 search_transactions
-
-Search transactions by text.
-
-**Input:**
-```json
-{
-  "query": "KSP",
-  "limit": 20
-}
-```
-
-**Output:**
-```json
-{
-  "transactions": [...]
-}
-```
-
-### 4.6 get_anomalies
-
-Get detected anomalies.
-
-**Input:**
-```json
-{
-  "from_date": "2024-11-01",
-  "limit": 10
-}
-```
-
-**Output:**
-```json
-{
-  "anomalies": [
-    {
-      "transaction_id": 42,
-      "type": "large_amount",
-      "description": "Transaction 3x larger than usual for this merchant",
-      "amount": 1500.00,
-      "average": 500.00
-    }
-  ]
-}
-```
-
-### 4.7 get_bit_transfers
-
-Get Bit transfers, optionally filtered by payee.
-
-**Input:**
-```json
-{
-  "payee_name": "שי קמחי",
-  "from_date": "2024-01-01"
-}
-```
-
-**Output:**
-```json
-{
-  "transfers": [
-    {
-      "id": 10,
-      "date": "2024-11-01",
-      "amount": 300.00,
-      "payee_name": "שי קמחי",
-      "category": "Private Teacher"
-    }
-  ]
-}
-```
-
-## 5. Implementation
-
-### 5.1 Server Setup
-
-```typescript
-// mcp/server.ts
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import Database from "better-sqlite3";
-
-const db = new Database(process.env.DATABASE_PATH || "./data/expenses.db", {
-  readonly: true,
-});
-
-const server = new McpServer({
-  name: "expense-tracker",
-  version: "1.0.0",
-});
-
-// Register tools...
-
-const transport = new StdioServerTransport();
-await server.connect(transport);
-```
-
-### 5.2 Tool Registration Example
-
-```typescript
-server.tool(
-  "get_transactions",
-  "Get transactions with optional filters",
-  {
-    from_date: z.string().optional(),
-    to_date: z.string().optional(),
-    project_id: z.number().optional(),
-    card_id: z.number().optional(),
-    limit: z.number().default(100),
-  },
-  async ({ from_date, to_date, project_id, card_id, limit }) => {
-    const rows = db.prepare(`
-      SELECT * FROM transactions
-      WHERE date >= ? AND date <= ?
-      ${project_id ? "AND project_id = ?" : ""}
-      ${card_id ? "AND card_id = ?" : ""}
-      ORDER BY date DESC
-      LIMIT ?
-    `).all(/* params */);
-
-    return {
-      content: [{ type: "text", text: JSON.stringify(rows, null, 2) }],
-    };
-  }
-);
-```
-
-## 6. Security
-
-| Aspect | Implementation |
-|--------|----------------|
-| Transport | stdio only (no HTTP) |
-| Database | Opened with `readonly: true` |
-| Tools | Read-only queries only |
-| Network | None |
-| Authentication | Not needed (local process) |
-
-## 7. Usage Examples
-
-**Claude Code:**
-```
-> How much did I spend on the motorcycle project last month?
-
-> Show me all Bit transfers to שי קמחי
-
-> What are my biggest expenses this month?
-
-> Am I on track with my monthly budget?
-```
-
-## 8. Future Tools (Not in v1)
-
-- `compare_periods` — Compare spending between two periods
-- `get_merchant_history` — All transactions for a specific merchant
-- `forecast_spending` — Predict end-of-month spending
+Transaction search, project totals, goals, and anomaly tools from the original design are not implemented.

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node --watch server.ts",
     "start": "node server.ts",
+    "mcp": "node mcp/server.ts",
     "test": "node --test test/*.ts"
   },
   "dependencies": {

@@ -1,0 +1,4 @@
+[mcp_servers.expenses]
+command = "node"
+args = ["mcp/server.ts"]
+enabled = true
