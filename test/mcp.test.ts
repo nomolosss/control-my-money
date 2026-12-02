@@ -6,6 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { openDatabase } from "../lib/db.ts";
+import { route } from "../lib/router.ts";
+import { sqliteSql } from "../lib/sql.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -156,6 +158,55 @@ test("mcp stores a merchant name and leaves other Bit payees alone", async () =>
       }),
     );
     assert.equal(bit.updated, 1);
+
+    const withSite = payload(
+      await server.call("tools/call", {
+        name: "set_merchant_enrichment",
+        arguments: {
+          description: "קפה עלית",
+          merchant_display_name: "Elite Coffee",
+          merchant_website: "https://shop.example",
+          merchant_description: "Coffee shop",
+          enrichment_confidence: 0.8,
+        },
+      }),
+    );
+    assert.equal(withSite.updated, 2);
+    assert.equal(withSite.merchant_website, "https://shop.example");
+
+    const cleared = payload(
+      await server.call("tools/call", {
+        name: "set_merchant_enrichment",
+        arguments: {
+          description: "קפה עלית",
+          merchant_display_name: "Elite Coffee",
+          merchant_description: "Coffee shop",
+          enrichment_confidence: 0.8,
+        },
+      }),
+    );
+    assert.equal(cleared.updated, 2);
+    assert.equal(cleared.merchant_website, null);
+
+    const afterClear = payload(
+      await server.call("tools/call", {
+        name: "list_merchants",
+        arguments: { only_missing: false },
+      }),
+    );
+    const clearedRows = afterClear.merchants as {
+      description: string;
+      payee_name: string | null;
+      merchant_display_name: string | null;
+      merchant_website: string | null;
+    }[];
+    const clearedShop = clearedRows.find((row) => row.description === "קפה עלית");
+    const clearedBit = clearedRows.find((row) => row.payee_name === "שי קמחי");
+    assert.equal(clearedShop?.merchant_website, null);
+    assert.equal(clearedShop?.merchant_display_name, "Elite Coffee");
+    assert.equal(clearedBit?.merchant_display_name, "Shai Kimchi");
+    assert.equal(clearedBit?.merchant_website, "https://example.com");
+    assert.equal(clearedBit?.payee_name, "שי קמחי");
   } finally {
     server.stop();
   }
@@ -194,4 +245,94 @@ test("mcp stores a merchant name and leaves other Bit payees alone", async () =>
   const named = rows.find((row) => row.description === "שופרסל");
   assert.equal(named?.merchant_display_name, "Shufersal");
   assert.equal(named?.merchant_website, null);
+  assert.equal(
+    rows.filter((row) => row.merchant_display_name === "Nobody").length,
+    0,
+  );
+});
+
+test("POST /mcp updates both shop rows and leaves the Bit display name", async () => {
+  const db = sqliteSql(openDatabase(":memory:"));
+  const insert = `INSERT INTO transactions (source, date, amount, description, category, payee_name, is_bit, hash)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+  await db.prepare(insert).bind("credit", "2026-11-02", 40, "קפה עלית", "אוכל", null, 0, "shop-1").run();
+  await db.prepare(insert).bind("credit", "2026-11-03", 18, "קפה עלית", "אוכל", null, 0, "shop-2").run();
+  await db
+    .prepare(insert)
+    .bind("credit", "2026-11-04", 300, 'העברה ב BIT בנה"פ', null, "שי קמחי", 1, "bit-1")
+    .run();
+
+  const response = await route(
+    db,
+    new Request("http://127.0.0.1/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "set_merchant_enrichment",
+          arguments: {
+            description: "קפה עלית",
+            merchant_display_name: "Elite Coffee",
+            merchant_description: "Coffee shop",
+          },
+        },
+      }),
+    }),
+  );
+  assert.equal(response.status, 200);
+  const raw = await response.text();
+  const body = JSON.parse(raw) as {
+    jsonrpc?: string;
+    id?: number;
+    result?: { content?: { text?: string }[]; isError?: boolean };
+  };
+  assert.equal(raw, JSON.stringify(body));
+  assert.equal(body.jsonrpc, "2.0");
+  assert.equal(body.id, 1);
+  assert.equal(body.result?.isError, undefined);
+  const saved = JSON.parse(body.result?.content?.[0]?.text ?? "") as { updated?: number };
+  assert.equal(saved.updated, 2);
+
+  const rows = await db
+    .prepare(
+      `SELECT description, payee_name, merchant_display_name
+       FROM transactions
+       ORDER BY amount`,
+    )
+    .all();
+  const shops = rows.filter((row) => row.description === "קפה עלית");
+  assert.deepEqual(
+    shops.map((row) => row.merchant_display_name),
+    ["Elite Coffee", "Elite Coffee"],
+  );
+  assert.equal(rows.find((row) => row.payee_name === "שי קמחי")?.merchant_display_name, null);
+});
+
+test("POST /mcp accepts a notification with an empty body", async () => {
+  const db = sqliteSql(openDatabase(":memory:"));
+  const response = await route(
+    db,
+    new Request("http://127.0.0.1/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
+    }),
+  );
+  assert.equal(response.status, 202);
+  assert.equal(await response.text(), "");
+
+  const ping = await route(
+    db,
+    new Request("http://127.0.0.1/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: "ping-1", method: "ping" }),
+    }),
+  );
+  assert.equal(ping.status, 200);
+  const raw = await ping.text();
+  assert.equal(raw, JSON.stringify({ jsonrpc: "2.0", id: "ping-1", result: {} }));
 });

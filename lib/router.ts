@@ -1,4 +1,5 @@
 import { ApiError, ParseError } from "./errors.ts";
+import { mcpMessage } from "./merchants.ts";
 import { renderMonth } from "./page.ts";
 import { jerusalemMonth } from "./present.ts";
 import type { Sql } from "./sql.ts";
@@ -42,6 +43,7 @@ async function dispatch(db: Sql, request: Request, now: Date): Promise<Response>
   const body = await readLimited(request);
   const path = url.pathname;
   if (method === "GET" && path === "/api/health") return json(200, { ok: true });
+  if (method === "POST" && path === "/mcp") return mcpHttp(db, body);
   if (method === "GET" && path === "/") return monthPage(db, url, now);
 
   if (method === "POST" && path === "/api/import") {
@@ -182,6 +184,18 @@ async function dispatch(db: Sql, request: Request, now: Date): Promise<Response>
   }
 
   return json(404, { error: "not found" });
+}
+
+async function mcpHttp(db: Sql, body: Buffer): Promise<Response> {
+  const message = jsonObject(body) as {
+    jsonrpc?: string;
+    id?: number | string | null;
+    method?: string;
+    params?: Record<string, unknown>;
+  };
+  const response = await mcpMessage(db, message);
+  if (response == null) return new Response(null, { status: 202 });
+  return json(200, response);
 }
 
 async function monthPage(db: Sql, url: URL, now: Date): Promise<Response> {
