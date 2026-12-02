@@ -28,20 +28,32 @@ An open-source, self-hosted personal expense tracking application focused on cre
 | MCP | TypeScript + @modelcontextprotocol/sdk (stdio, read-only) |
 | Deployment | Docker (local) + optional Cloudflare |
 
+## Branches
+
+- `main` — production
+- `development` — day-to-day work
+
 ## Quick Start
 
+Requires Node.js 24. The API listens on `127.0.0.1` only.
+
 ```bash
-# Clone and install
-git clone https://github.com/your-username/expense-tracker.git
-cd expense-tracker
+git clone git@github.com:nomolosss/control-my-money.git
+cd control-my-money
+git checkout development
 npm install
-
-# Run locally
+npm test
 npm run dev
-
-# Run MCP server
-npm run mcp
 ```
+
+Import a Max statement:
+
+```bash
+curl -X POST --data-binary @statement.xlsx \
+  "http://127.0.0.1:3000/api/import?filename=statement.xlsx"
+```
+
+The database file is `data/expenses.db`. Merchant enrichment, anomaly detection, and the MCP server are not in this version.
 
 ## Documentation
 

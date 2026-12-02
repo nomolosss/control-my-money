@@ -4,4 +4,4 @@ data/
 *.db
 .env
 .env.*
-max_data_example/*.xlsx
+max_data_example/

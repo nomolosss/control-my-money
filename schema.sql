@@ -2,7 +2,7 @@
 -- Compatible with SQLite and Cloudflare D1
 
 -- Credit cards
-CREATE TABLE cards (
+CREATE TABLE IF NOT EXISTS cards (
   id INTEGER PRIMARY KEY,
   last4 TEXT NOT NULL,
   name TEXT,
@@ -12,7 +12,7 @@ CREATE TABLE cards (
 );
 
 -- Projects
-CREATE TABLE projects (
+CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
   color TEXT,
@@ -22,7 +22,7 @@ CREATE TABLE projects (
 );
 
 -- Goals
-CREATE TABLE goals (
+CREATE TABLE IF NOT EXISTS goals (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
   type TEXT NOT NULL,                    -- 'project' | 'monthly'
@@ -36,44 +36,46 @@ CREATE TABLE goals (
 );
 
 -- Transactions (credit card + bank)
-CREATE TABLE transactions (
+CREATE TABLE IF NOT EXISTS transactions (
   id INTEGER PRIMARY KEY,
-  
+
   -- Source
   source TEXT NOT NULL,                  -- 'credit' | 'bank'
   card_id INTEGER,
-  FOREIGN KEY (card_id) REFERENCES cards(id),
-  
+
   -- Basic data
   date TEXT NOT NULL,                    -- YYYY-MM-DD
   amount REAL NOT NULL,                  -- positive = expense, negative = income
   currency TEXT DEFAULT 'ILS',
   description TEXT,
   notes TEXT,
-  
+
   -- Classification
   category TEXT,
   project_id INTEGER,
-  FOREIGN KEY (project_id) REFERENCES projects(id),
-  
+
   -- Bit / relationships
   is_bit INTEGER DEFAULT 0,
   payee_name TEXT,
-  
+
   -- AI enrichment
   merchant_display_name TEXT,
   merchant_website TEXT,
   merchant_description TEXT,
   enrichment_confidence REAL,
   enriched_at TEXT,
-  
+
   -- Metadata
   hash TEXT,
-  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+
+  -- SQLite requires table constraints after the columns
+  FOREIGN KEY (card_id) REFERENCES cards(id),
+  FOREIGN KEY (project_id) REFERENCES projects(id)
 );
 
 -- Relationship rules (for Bit and similar)
-CREATE TABLE relationship_rules (
+CREATE TABLE IF NOT EXISTS relationship_rules (
   id INTEGER PRIMARY KEY,
   payee_name TEXT NOT NULL,
   project_id INTEGER,
@@ -84,7 +86,7 @@ CREATE TABLE relationship_rules (
 );
 
 -- Import history (duplicate file detection)
-CREATE TABLE imports (
+CREATE TABLE IF NOT EXISTS imports (
   id INTEGER PRIMARY KEY,
   filename TEXT,
   file_hash TEXT UNIQUE,
@@ -94,11 +96,11 @@ CREATE TABLE imports (
 );
 
 -- Indexes
-CREATE INDEX idx_transactions_date ON transactions(date);
-CREATE INDEX idx_transactions_card ON transactions(card_id);
-CREATE INDEX idx_transactions_project ON transactions(project_id);
-CREATE INDEX idx_transactions_payee ON transactions(payee_name);
-CREATE INDEX idx_transactions_hash ON transactions(hash);
-CREATE INDEX idx_transactions_source ON transactions(source);
-CREATE INDEX idx_goals_project ON goals(project_id);
-CREATE INDEX idx_rules_payee ON relationship_rules(payee_name);
+CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date);
+CREATE INDEX IF NOT EXISTS idx_transactions_card ON transactions(card_id);
+CREATE INDEX IF NOT EXISTS idx_transactions_project ON transactions(project_id);
+CREATE INDEX IF NOT EXISTS idx_transactions_payee ON transactions(payee_name);
+CREATE INDEX IF NOT EXISTS idx_transactions_hash ON transactions(hash);
+CREATE INDEX IF NOT EXISTS idx_transactions_source ON transactions(source);
+CREATE INDEX IF NOT EXISTS idx_goals_project ON goals(project_id);
+CREATE INDEX IF NOT EXISTS idx_rules_payee ON relationship_rules(payee_name);
