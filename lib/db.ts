@@ -12,6 +12,10 @@ export function openDatabase(path: string): DB {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(readFileSync(schemaPath, "utf8"));
+  const cardColumns = db.prepare("SELECT name FROM pragma_table_info('cards')").all() as { name: string }[];
+  if (!cardColumns.some((column) => column.name === "label")) {
+    db.exec("ALTER TABLE cards ADD COLUMN label TEXT");
+  }
   return db;
 }
 

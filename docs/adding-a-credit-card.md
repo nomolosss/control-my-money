@@ -36,6 +36,16 @@ A card row needs two fields a bank row does not:
 | `card_last4` | yes | Four digits. The loader creates the card or reuses the one with those digits. Without it, the charge is stored and attached to no card. |
 | `card_name` | no | Printed name, such as `max executive`. Saved only when the card is created. A later file does not rename a card you already have. |
 
+`card_name` is the name from the statement. Your own name is `label`, and it is not part of this JSON. Set it after the import:
+
+```bash
+curl -X PATCH http://127.0.0.1:3000/api/cards/1 \
+  -H 'content-type: application/json' \
+  -d '{"label":"אשראי של אישתי"}'
+```
+
+Send `"label": null` to clear it. A later import keeps the label and still leaves `name` as `max executive`. Each charge comes back with both `card_name` and `card_label`.
+
 `date` is the purchase date, not the day the bill is charged. `amount` is the amount you pay in shekels: positive for a charge, negative for a refund or a credit. `description` is the merchant line as printed. `category` is the issuer's category when the file has one.
 
 `external_id` stays empty unless two downloads of the same month show an id that does not change. A row number in the file is not that id.

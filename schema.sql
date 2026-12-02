@@ -5,7 +5,8 @@
 CREATE TABLE IF NOT EXISTS cards (
   id INTEGER PRIMARY KEY,
   last4 TEXT NOT NULL,
-  name TEXT,
+  name TEXT,                             -- name printed on the statement
+  label TEXT,                            -- name you choose, import never writes this
   issuer TEXT,
   color TEXT,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP

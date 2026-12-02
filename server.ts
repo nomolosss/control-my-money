@@ -12,6 +12,7 @@ import {
   deleteRule,
   getTransaction,
   importFile,
+  updateCard,
   listCards,
   listGoals,
   listImports,
@@ -90,9 +91,19 @@ async function dispatch(db: DB, method: string, url: URL, body: Buffer): Promise
       json: createCard(db, {
         last4: json.last4,
         name: optionalText(json.name, "name"),
+        label: optionalText(json.label, "label"),
         issuer: optionalText(json.issuer, "issuer"),
         color: optionalText(json.color, "color"),
       }),
+    };
+  }
+  const cardId = matchId(path, "/api/cards/");
+  if (cardId && method === "PATCH") {
+    const json = jsonObject(body);
+    if (!("label" in json)) throw new ApiError(400, "nothing to update");
+    return {
+      status: 200,
+      json: updateCard(db, cardId, { label: optionalText(json.label, "label") }),
     };
   }
 

@@ -262,7 +262,7 @@ export function listTransactions(db: DB, query: TransactionQuery) {
   };
   const transactions = db
     .prepare(
-      `SELECT t.*, c.last4 AS card_last4, c.name AS card_name, p.name AS project_name
+      `SELECT t.*, c.last4 AS card_last4, c.name AS card_name, c.label AS card_label, p.name AS project_name
        FROM transactions t
        LEFT JOIN cards c ON c.id = t.card_id
        LEFT JOIN projects p ON p.id = t.project_id
@@ -277,7 +277,7 @@ export function listTransactions(db: DB, query: TransactionQuery) {
 export function getTransaction(db: DB, id: number) {
   const row = db
     .prepare(
-      `SELECT t.*, c.last4 AS card_last4, c.name AS card_name, p.name AS project_name
+      `SELECT t.*, c.last4 AS card_last4, c.name AS card_name, c.label AS card_label, p.name AS project_name
        FROM transactions t
        LEFT JOIN cards c ON c.id = t.card_id
        LEFT JOIN projects p ON p.id = t.project_id
@@ -294,15 +294,28 @@ export function listCards(db: DB) {
 
 export function createCard(
   db: DB,
-  input: { last4: string; name?: string | null; issuer?: string | null; color?: string | null },
+  input: {
+    last4: string;
+    name?: string | null;
+    label?: string | null;
+    issuer?: string | null;
+    color?: string | null;
+  },
 ) {
   if (!/^\d{4}$/.test(input.last4)) throw new ApiError(400, "last4 must be 4 digits");
   const existing = db.prepare("SELECT * FROM cards WHERE last4 = ?").get(input.last4);
   if (existing) throw new ApiError(409, "card already exists");
   const inserted = db
-    .prepare("INSERT INTO cards (last4, name, issuer, color) VALUES (?, ?, ?, ?)")
-    .run(input.last4, input.name ?? null, input.issuer ?? null, input.color ?? null);
+    .prepare("INSERT INTO cards (last4, name, label, issuer, color) VALUES (?, ?, ?, ?, ?)")
+    .run(input.last4, input.name ?? null, input.label ?? null, input.issuer ?? null, input.color ?? null);
   return db.prepare("SELECT * FROM cards WHERE id = ?").get(Number(inserted.lastInsertRowid));
+}
+
+export function updateCard(db: DB, id: number, patch: { label?: string | null }) {
+  if (!("label" in patch)) throw new ApiError(400, "nothing to update");
+  const result = db.prepare("UPDATE cards SET label = ? WHERE id = ?").run(patch.label ?? null, id);
+  if (result.changes === 0) throw new ApiError(404, "card not found");
+  return db.prepare("SELECT * FROM cards WHERE id = ?").get(id);
 }
 
 export function listProjects(db: DB) {

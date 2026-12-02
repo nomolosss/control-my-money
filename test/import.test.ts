@@ -84,6 +84,7 @@ test("imports both Max sheets and ignores the total row", () => {
   const again = importFile(db, file, "nov.xlsx");
   assert.equal(again.duplicate_file, true);
   assert.equal(again.import_id, result.import_id);
+  db.prepare("UPDATE cards SET label = ? WHERE last4 = '8110'").run("אשראי של אישתי");
 
   const overlap = maxFile([
     {
@@ -102,13 +103,15 @@ test("imports both Max sheets and ignores the total row", () => {
   assert.equal(totals.n, 5);
   assert.equal(totals.total, 199.94);
 
-  const card = db.prepare("SELECT last4, name, issuer FROM cards").get() as {
+  const card = db.prepare("SELECT last4, name, label, issuer FROM cards").get() as {
     last4: string;
     name: string;
+    label: string;
     issuer: string;
   };
   assert.equal(card.last4, "8110");
   assert.equal(card.name, "max executive");
+  assert.equal(card.label, "אשראי של אישתי");
   assert.equal(card.issuer, "Max");
 });
 

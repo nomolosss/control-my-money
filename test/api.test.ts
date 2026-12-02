@@ -37,9 +37,24 @@ test("http api imports, assigns, and totals a month", async () => {
     const importBody = await imported.json();
     assert.equal(importBody.inserted, 1);
 
+    const cards = await fetch(`${base}/api/cards`);
+    const card = (await cards.json()).cards[0];
+    assert.equal(card.name, "max executive");
+    assert.equal(card.label, null);
+    const labeled = await fetch(`${base}/api/cards/${card.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ label: "אשראי של אישתי" }),
+    });
+    assert.equal(labeled.status, 200);
+    const labeledCard = await labeled.json();
+    assert.equal(labeledCard.name, "max executive");
+    assert.equal(labeledCard.label, "אשראי של אישתי");
+
     const listed = await fetch(`${base}/api/transactions?q=${encodeURIComponent("קפה")}`);
     const listBody = await listed.json();
     assert.equal(listBody.total, 1);
+    assert.equal(listBody.transactions[0].card_label, "אשראי של אישתי");
     const id = listBody.transactions[0].id;
 
     const project = await fetch(`${base}/api/projects`, {
