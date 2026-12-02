@@ -35,7 +35,7 @@ An open-source, self-hosted personal expense tracking application focused on cre
 
 ## Quick Start
 
-Requires Node.js 24. The API listens on `127.0.0.1` only.
+Requires Node.js 24.
 
 ```bash
 git clone git@github.com:nomolosss/control-my-money.git
@@ -46,16 +46,11 @@ npm test
 npm run dev
 ```
 
-Import a Max workbook, a Discount CSV, or the [canonical JSON](./sources/canonical.example.json):
+`npm run dev` runs Wrangler (`wrangler dev`). The site shows the month and loads a file. Access, the remote database, and copying an existing local file are in [Access](./docs/access.md).
 
-```bash
-curl -X POST --data-binary @statement.xlsx \
-  "http://127.0.0.1:3000/api/import?filename=statement.xlsx"
-```
+Naming happens only when Grok or Claude Code is run. Open this folder in either one. See [MCP Server](./MCP.md). `npm run mcp` starts the local server.
 
-Uploading last year again, plus the new month, inserts only the new rows. See [Adding a source](./docs/adding-a-source.md) for a bank and [Adding a credit card](./docs/adding-a-credit-card.md) for a card.
-
-The database file is `data/expenses.db`. Anomaly detection is not in this version. To name merchants, open this folder in Claude Code or Grok. Both are already pointed at the MCP server. See [MCP Server](./MCP.md). `npm run mcp` starts the same process.
+Uploading last year again, plus the new month, inserts only the new rows. See [Adding a source](./docs/adding-a-source.md) for a bank and [Adding a credit card](./docs/adding-a-credit-card.md) for a card. Anomaly detection is not in this version.
 
 ## Documentation
 
@@ -63,6 +58,7 @@ The database file is `data/expenses.db`. Anomaly detection is not in this versio
 - [Architecture](./ARCHITECTURE.md) — System design and tech decisions
 - [Database Schema](./schema.sql) — SQLite schema
 - [MCP Server](./MCP.md) — MCP integration details
+- [Access](./docs/access.md) — Cloudflare Access, Wrangler dev, and copying a local database
 - [Adding a source](./docs/adding-a-source.md) — JSON format and how to connect another bank
 - [Adding a credit card](./docs/adding-a-credit-card.md) — same JSON for a card company, with Max as the example
 

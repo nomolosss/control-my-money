@@ -1,8 +1,16 @@
 # MCP server
 
-A local stdio server. Grok or Claude Code looks up the merchant. This process only lists the statement text and stores the friendly name, website, and one-line description they send back.
+Grok or Claude Code looks up the merchant. This process only lists the statement text and stores the friendly name, website, and one-line description they send back. It does not call a search API or a model.
 
-The database is `data/expenses.db`, or `DATABASE_PATH`. The server does not call a search API or a model.
+## Production
+
+Production clients use `POST https://<hostname>/mcp` with headers `CF-Access-Client-Id` and `CF-Access-Client-Secret` taken from the environment. Do not commit those values.
+
+Committed [`.mcp.json`](./.mcp.json) and [`.grok/config.toml`](./.grok/config.toml) stay on the local stdio server. Production HTTP is documented here and is not switched on in those files.
+
+## Local
+
+Local `npm run mcp` remains the stdio server against `DATABASE_PATH` or `data/expenses.db`.
 
 ## Connect
 
