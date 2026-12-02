@@ -1,4 +1,5 @@
 import { ApiError, ParseError } from "./errors.ts";
+import { renderMonth } from "./page.ts";
 import { jerusalemMonth } from "./present.ts";
 import type { Sql } from "./sql.ts";
 import {
@@ -41,6 +42,7 @@ async function dispatch(db: Sql, request: Request, now: Date): Promise<Response>
   const body = await readLimited(request);
   const path = url.pathname;
   if (method === "GET" && path === "/api/health") return json(200, { ok: true });
+  if (method === "GET" && path === "/") return monthPage(db, url, now);
 
   if (method === "POST" && path === "/api/import") {
     if (mediaType(request) === "multipart/form-data") return importUpload(db, request, body, now);
@@ -180,6 +182,94 @@ async function dispatch(db: Sql, request: Request, now: Date): Promise<Response>
   }
 
   return json(404, { error: "not found" });
+}
+
+async function monthPage(db: Sql, url: URL, now: Date): Promise<Response> {
+  const month = pageMonth(url, now);
+  const q = url.searchParams.get("q");
+  const [summary, listed, allCards] = await Promise.all([
+    monthSummary(db, month),
+    listTransactions(db, {
+      from: `${month}-01`,
+      to: `${month}-31`,
+      ...(q ? { q } : {}),
+      limit: 500,
+      offset: 0,
+    }),
+    listCards(db),
+  ]);
+  const transactions = (listed.transactions as Record<string, unknown>[]).map(pageTransaction);
+  const used = new Set(transactions.flatMap((row) => (row.card_id != null && row.card_id > 0 ? [row.card_id] : [])));
+  const cards = (allCards as Record<string, unknown>[]).map(pageCard).filter((card) => used.has(card.id));
+  const html = renderMonth({
+    month,
+    summary: {
+      spent: Number(summary.spent),
+      income: Number(summary.income),
+      net: Number(summary.net),
+      both_sources: summary.both_sources,
+    },
+    transactions: transactions.map((row) => ({
+      date: row.date,
+      amount: row.amount,
+      description: row.description,
+      merchant_display_name: row.merchant_display_name,
+      card_label: row.card_label,
+      card_name: row.card_name,
+      card_last4: row.card_last4,
+      payee_name: row.payee_name,
+      category: row.category,
+      is_bit: row.is_bit,
+    })),
+    cards,
+    notice: pageNotice(url),
+    q: q ?? "",
+  });
+  return new Response(html, {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+}
+
+function pageMonth(url: URL, now: Date): string {
+  const month = url.searchParams.get("month");
+  if (month && /^\d{4}-\d{2}$/.test(month)) return month;
+  return jerusalemMonth(now);
+}
+
+function pageNotice(url: URL): string | null {
+  if (url.searchParams.get("duplicate") === "1") return "הקובץ הזה כבר נטען";
+  if (!url.searchParams.has("inserted") || !url.searchParams.has("skipped")) return null;
+  return `נוספו ${url.searchParams.get("inserted")}, דולגו ${url.searchParams.get("skipped")}`;
+}
+
+function pageTransaction(row: Record<string, unknown>) {
+  return {
+    card_id: row.card_id == null ? null : Number(row.card_id),
+    date: String(row.date),
+    amount: Number(row.amount),
+    description: textOrNull(row.description),
+    merchant_display_name: textOrNull(row.merchant_display_name),
+    card_label: textOrNull(row.card_label),
+    card_name: textOrNull(row.card_name),
+    card_last4: textOrNull(row.card_last4),
+    payee_name: textOrNull(row.payee_name),
+    category: textOrNull(row.category),
+    is_bit: Number(row.is_bit) || 0,
+  };
+}
+
+function pageCard(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    last4: String(row.last4 ?? ""),
+    name: textOrNull(row.name),
+    label: textOrNull(row.label),
+  };
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
 }
 
 async function importUpload(db: Sql, request: Request, body: Buffer, now: Date): Promise<Response> {
