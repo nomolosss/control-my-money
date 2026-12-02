@@ -20,6 +20,8 @@ function plain(row: object): SqlRow {
 }
 
 export function sqliteSql(db: DatabaseSync): Sql {
+  const boundSql = new WeakMap<SqlStatement, { sql: string; readParams: () => unknown[] }>();
+
   function statement(sql: string): SqlStatement {
     let params: unknown[] = [];
     const bound: SqlStatement = {
@@ -42,6 +44,7 @@ export function sqliteSql(db: DatabaseSync): Sql {
         };
       },
     };
+    boundSql.set(bound, { sql, readParams: () => params });
     return bound;
   }
 
@@ -52,9 +55,15 @@ export function sqliteSql(db: DatabaseSync): Sql {
     },
     async batch(statements: SqlStatement[]) {
       // node:sqlite has no atomic batch. The D1 binding must not send these.
+      // No await: BEGIN through COMMIT or ROLLBACK must not yield on this connection.
+      const bound = statements.map((statement) => {
+        const row = boundSql.get(statement);
+        if (!row) throw new Error("batch statement was not prepared by this connection");
+        return row;
+      });
       db.exec("BEGIN");
       try {
-        for (const statement of statements) await statement.run();
+        for (const row of bound) db.prepare(row.sql).run(...(row.readParams() as never[]));
         db.exec("COMMIT");
       } catch (error) {
         db.exec("ROLLBACK");

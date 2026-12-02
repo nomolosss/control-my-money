@@ -27,6 +27,16 @@ test("a batch of two inserts is visible after it resolves", async () => {
   assert.deepEqual(rows, [{ name: "A" }, { name: "B" }]);
 });
 
+test("two batches started together both commit", async () => {
+  const sql = sqliteSql(openDatabase(":memory:"));
+  const first = sql.batch([sql.prepare("INSERT INTO projects (name) VALUES (?)").bind("A")]);
+  const second = sql.batch([sql.prepare("INSERT INTO projects (name) VALUES (?)").bind("B")]);
+  await first;
+  await second;
+  const rows = await sql.prepare("SELECT name FROM projects ORDER BY name").all();
+  assert.deepEqual(rows, [{ name: "A" }, { name: "B" }]);
+});
+
 test("a batch whose second statement is illegal leaves the first insert unstored", async () => {
   const sql = sqliteSql(openDatabase(":memory:"));
   await assert.rejects(
