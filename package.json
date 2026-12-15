@@ -6,12 +6,14 @@
   "scripts": {
     "dev": "wrangler dev",
     "mcp": "node mcp/server.ts",
+    "scrape": "node scripts/scrape.ts",
     "test": "node --test test/*.ts"
   },
   "dependencies": {
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "israeli-bank-scrapers": "^6.13.3",
     "wrangler": "^4.170.0"
   }
 }
