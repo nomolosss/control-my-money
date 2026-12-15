@@ -212,6 +212,10 @@ async function main() {
       const statement = toStatement(job.companyId, result.accounts);
       log(job.companyId, `saving ${statement.transactions.length} transactions`);
       const imported = await importFile(db, Buffer.from(JSON.stringify(statement)), `${job.companyId}-scrape.json`);
+      if (imported.duplicate_file) {
+        log(job.companyId, `no change since the last scrape, all ${statement.transactions.length} transactions already saved (${since(started)})`);
+        continue;
+      }
       log(
         job.companyId,
         `${result.accounts.length} accounts, ${imported.parsed} rows read, ${imported.inserted} new, ${imported.skipped_duplicates} already saved (${since(started)})`,
